@@ -1,0 +1,29 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+*.tfvars.json
+!example.tfvars
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Secretos y entornos
+.env
+.env.*
+*.pem
+*.key
+
+# Datos
+data/
+*.csv
+*.parquet
+
+# SO
+.DS_Store
+EOF
