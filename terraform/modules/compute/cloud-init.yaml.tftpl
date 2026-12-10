@@ -1,0 +1,58 @@
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - curl
+  - ca-certificates
+
+write_files:
+  - path: /usr/local/bin/run-etl.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Uso: sudo run-etl.sh [argumentos de la ETL]
+      set -euo pipefail
+
+      if [ "$(id -u)" -ne 0 ]; then
+        echo "Ejecútalo con sudo" >&2
+        exit 1
+      fi
+
+      retry() {
+        for i in $(seq 1 20); do
+          "$@" && return 0
+          echo "Intento $i fallido, reintentando en 15s..." >&2
+          sleep 15
+        done
+        return 1
+      }
+
+      retry az login --identity --client-id ${client_id} --output none
+      retry az acr login --name ${acr_name}
+
+      POSTGRES_PASSWORD=""
+      for i in $(seq 1 20); do
+        POSTGRES_PASSWORD=$(az keyvault secret show \
+          --vault-name ${key_vault_name} --name ${secret_name} \
+          --query value -o tsv 2>/dev/null) && break
+        sleep 15
+      done
+      [ -n "$POSTGRES_PASSWORD" ] || { echo "No se pudo leer el secreto" >&2; exit 1; }
+      export POSTGRES_PASSWORD
+
+      docker pull ${acr_login_server}/${image_name}
+
+      docker run --rm \
+        -e POSTGRES_PASSWORD \
+        -e POSTGRES_HOST=${pg_host} \
+        -e POSTGRES_DB=${pg_database} \
+        -e POSTGRES_USER=${pg_user} \
+        -e POSTGRES_SSLMODE=require \
+        -e STORAGE_ACCOUNT_NAME=${storage_account} \
+        -e AZURE_CLIENT_ID=${client_id} \
+        ${acr_login_server}/${image_name} "$@"
+
+runcmd:
+  - systemctl enable --now docker
+  - usermod -aG docker ${admin_username}
+  - curl -sL https://aka.ms/InstallAzureCLIDeb | bash
