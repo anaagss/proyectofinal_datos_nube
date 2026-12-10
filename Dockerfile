@@ -17,4 +17,6 @@ RUN useradd --create-home etl
 USER etl
 ENV PATH="/app/.venv/bin:$PATH"
 
-CMD ["etl"]
+# ENTRYPOINT (no CMD): run-etl.sh lanza `docker run imagen --mes 202501`
+# y esos argumentos se añaden a `etl`.
+ENTRYPOINT ["etl"]
