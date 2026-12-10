@@ -1,3 +1,4 @@
+
 # Identificador de Azure Key Vault
 output "key_vault_id" {
   description = "ID de Azure Key Vault"

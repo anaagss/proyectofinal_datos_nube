@@ -14,11 +14,6 @@ variable "storage_account_name" {
   type        = string
 }
 
-variable "vm_principal_id" {
-  description = "Identificador de la identidad gestionada de la maquina virtual"
-  type        = string
-}
-
 variable "tags" {
   description = "Etiquetas de los recursos"
   type        = map(string)
