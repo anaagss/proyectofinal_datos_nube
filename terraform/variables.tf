@@ -25,3 +25,26 @@ variable "allowed_ips" {
     error_message = "allowed_ips no puede estar vacía ni abrir 0.0.0.0."
   }
 }
+
+variable "ssh_public_key" {
+  description = "Clave pública SSH para entrar en la VM (contenido del fichero .pub, no la ruta)"
+  type        = string
+}
+
+variable "vm_size" {
+  description = "Tamaño de la VM. Comprobar con az vm list-skus que está permitido en la región"
+  type        = string
+  default     = "Standard_B2s"
+}
+
+variable "db_sku_name" {
+  description = "Tamaño de PostgreSQL Flexible"
+  type        = string
+  default     = "B_Standard_B1ms"
+}
+
+variable "db_location" {
+  description = "Región de PostgreSQL si la de la suscripción no deja crearlo (null = la misma que el resto)"
+  type        = string
+  default     = null
+}
