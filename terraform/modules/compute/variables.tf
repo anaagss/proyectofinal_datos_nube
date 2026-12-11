@@ -11,7 +11,7 @@ variable "location" {
 }
 
 variable "subnet_id" {
-  description = "Subred de la VM (output vm_subnet_id del módulo network)."
+  description = "Subred de la VM (output subnet_id del módulo network)."
   type        = string
 }
 
