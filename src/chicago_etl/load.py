@@ -50,13 +50,32 @@ def _copy(conn, tabla: str, df: pd.DataFrame) -> None:
     with conn.connection.cursor() as cur:
         cur.copy_expert(f'COPY "{tabla}" ({columnas}) FROM STDIN WITH (FORMAT csv)', buf)
 
+def _copy_trips(conn, df: pd.DataFrame) -> int:
+    """COPY a una tabla temporal y paso a trips ignorando los ride_id que ya existen.
+
+    Divvy repite en el fichero de un mes algunos viajes del mes vecino; con la clave
+    primaria, un solo repetido tumbaba el mes entero. Devuelve las filas insertadas.
+    """
+    conn.exec_driver_sql(
+        "CREATE TEMP TABLE trips_tmp (LIKE trips INCLUDING DEFAULTS) ON COMMIT DROP"
+    )
+    _copy(conn, "trips_tmp", df)
+    columnas = ", ".join(f'"{c}"' for c in df.columns)
+    res = conn.exec_driver_sql(
+        f"INSERT INTO trips ({columnas}) SELECT {columnas} FROM trips_tmp "
+        "ON CONFLICT (ride_id) DO NOTHING"
+    )
+    omitidos = len(df) - res.rowcount
+    if omitidos:
+        log.warning("trips: %d viajes ya existentes en otros meses, omitidos", omitidos)
+    return res.rowcount
 
 def _reemplazar_mes(conn, tabla: str, df: pd.DataFrame, ym: str) -> None:
     """Borra el mes (si la tabla ya existe) y lo vuelve a insertar: se puede repetir sin duplicar."""
     if inspect(conn).has_table(tabla):
         conn.execute(text(f'DELETE FROM "{tabla}" WHERE mes = :mes'), {"mes": ym})
     if tabla in TABLAS_COPY and conn.dialect.name == "postgresql":
-        _copy(conn, tabla, df)
+        _copy_trips(conn, df)
     else:
         df.to_sql(tabla, conn, if_exists="append", index=False, chunksize=5000, method="multi")
 
