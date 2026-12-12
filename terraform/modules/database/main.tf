@@ -22,6 +22,11 @@ resource "azurerm_postgresql_flexible_server" "this" {
   # Copias de seguridad automáticas: base de la restauración a un punto en el tiempo.
   backup_retention_days        = 7
   geo_redundant_backup_enabled = false
+  lifecycle {
+    # Azure asigna la zona de disponibilidad al crear el servidor; Terraform no debe cambiarla
+    ignore_changes = [zone]
+  }
+
 }
 
 # SSL obligatorio.
