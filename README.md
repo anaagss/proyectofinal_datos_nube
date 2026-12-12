@@ -30,7 +30,7 @@ GitHub (repo + Actions) ──publica imagen──▶ Azure Container Registry
 | Container Registry | Guarda la imagen de la ETL. Usuario administrador desactivado. | `modules/registry` |
 | Storage Account (Blob) | Contenedores `raw` y `staging`. Sin acceso anónimo. | `modules/storage` |
 | Key Vault | Contraseña de PostgreSQL. Permisos por RBAC. | `modules/keyvault` |
-| PostgreSQL Flexible | Base de datos única del proyecto (`bicis`). SSL obligatorio, firewall por IP. | `modules/database` |
+| PostgreSQL Flexible | Base de datos única del proyecto (`bicis`). SSL obligatorio, firewall por IP. Contiene la tabla `trips` (viajes sin manipular), las vistas de limpieza `trip_flags` y `trips_validos`, las agregaciones y el clima. | `modules/database` |
 
 Todos los recursos principales están en el grupo de recursos `rg-bicis-dev`.
 
@@ -47,7 +47,9 @@ Todos los recursos principales están en el grupo de recursos `rg-bicis-dev`.
 
 ```
 .
-├── src/                    ← código de la ETL (proyecto uv)
+├── src/                    ← código de la ETL (proyecto uv); schema.sql = tablas, claves y vistas de limpieza
+├── tests/                  ← pruebas (pytest)
+├── notebooks/              ← análisis exploratorio y predicción (leen de PostgreSQL)
 ├── pyproject.toml, uv.lock ← dependencias y comando `etl`
 ├── Dockerfile              ← imagen de la ETL
 ├── terraform/
@@ -56,9 +58,8 @@ Todos los recursos principales están en el grupo de recursos `rg-bicis-dev`.
 │   ├── main.tf, variables.tf, outputs.tf
 │   └── backend.tf          ← dónde se guarda el estado remoto
 └── .github/workflows/
-    ├── pr.yml              ← en cada pull request
-    ├── deploy.yml          ← al fusionar en main: terraform apply
-    ├── docker.yml          ← construye y publica la imagen en el registry
+    ├── terraform.yml       ← PR: fmt, validate, plan · main: apply + publica la imagen en el registry
+    ├── docker.yml          ← PR: tests (pytest) y construcción de la imagen
     └── destroy.yml         ← manual: destruye la infraestructura
 ```
 
@@ -161,7 +162,7 @@ Notas importantes:
    ```hcl
    allowed_ips = ["<ip-ana>", "<ip-alejandra>", "<ip-julia>", "<ip-daniel>"]
    ```
-   En el pipeline, esta variable se pasa desde un secreto de GitHub (`TF_VAR_allowed_ips`).
+   En el pipeline, esta variable se pasa desde una *variable* de GitHub (`ALLOWED_IPS`, en formato JSON, p. ej. `["1.2.3.4","5.6.7.8"]`), y la clave SSH pública desde otra (`SSH_PUBLIC_KEY`).
 2. **Identidad del pipeline.** La identidad `id-github-actions` (registro de aplicación con credencial federada OIDC) tiene:
    - Rol `Contributor` y `User Access Administrator` en la suscripción (o en el grupo de recursos), porque Terraform crea asignaciones de roles.
    - Rol `Storage Blob Data Contributor` sobre la cuenta del estado.
@@ -174,38 +175,36 @@ Notas importantes:
    | `AZURE_CLIENT_ID` | Secreto | ID de cliente de `id-github-actions` |
    | `AZURE_TENANT_ID` | Secreto | ID del tenant |
    | `AZURE_SUBSCRIPTION_ID` | Secreto | ID de la suscripción |
-   | `TF_VAR_allowed_ips` | Secreto | Lista de IP del grupo |
-   | `ACR_NAME` | Variable | Nombre del registry (`terraform output acr_name`). Se actualiza a mano tras cada `apply` desde cero |
+   | `ALLOWED_IPS` | Variable | Lista JSON con las IP del grupo, p. ej. `["1.2.3.4","5.6.7.8"]` |
+   | `SSH_PUBLIC_KEY` | Variable | Contenido del fichero `.pub` de la clave SSH para entrar en la VM |
+
+   Ya no hace falta ninguna variable con el nombre del registry: el workflow lo resuelve solo y el nombre es estable entre `destroy` y `apply`.
 
 ### 2. Flujo normal de trabajo
 
-1. Crear una rama y abrir un **pull request** contra `main`. El pipeline (`pr.yml`) ejecuta:
+1. Crear una rama y abrir un **pull request** contra `main`. El pipeline (`terraform.yml` y `docker.yml`) ejecuta:
    - `terraform fmt -check`
    - `terraform validate`
    - `terraform plan`
+   - tests de la ETL (`pytest`)
    - construcción de la imagen Docker (sin publicarla)
 2. Revisar el plan en el PR y esperar a que todo salga en verde.
-3. Al **fusionar en `main`**, `deploy.yml` ejecuta `terraform apply`, y el workflow `docker` publica la imagen en Azure Container Registry.
+3. Al **fusionar en `main`**, `terraform.yml` ejecuta `terraform apply` y, cuando termina, publica la imagen en Azure Container Registry (job `publish`).
 
 ### 3. Primer despliegue desde cero
 
-Con el bootstrap hecho y los secretos configurados:
+Con el bootstrap hecho y los secretos y variables configurados:
 
-1. Fusionar a `main`. El `apply` crea toda la infraestructura, incluido el registry, que al principio está **vacío**.
-2. Obtener el nombre del registry y guardarlo en la variable de GitHub `ACR_NAME`:
-   ```bash
-   cd terraform
-   terraform init
-   terraform output acr_name
-   ```
-3. Ejecutar el workflow `docker` desde *Actions* para publicar la imagen `etl:latest`.
-4. Entrar en la VM y lanzar la ETL (ver [Cómo ejecutar la ETL](#cómo-ejecutar-la-etl)).
+1. Fusionar a `main`. El `apply` crea toda la infraestructura (incluido el registry, vacío) y el job `publish` sube a continuación la imagen `etl:latest`. No hay pasos manuales.
+2. Entrar en la VM y lanzar la ETL (ver [Cómo ejecutar la ETL](#cómo-ejecutar-la-etl)).
 
-**No hay dependencia entre la creación de la VM y la imagen.** El `cloud-init` de la VM solo instala Docker y Azure CLI; la imagen se descarga cada vez que se lanza `run-etl.sh`. Basta con que la imagen esté publicada antes de lanzar la ETL. El paso de `ACR_NAME` es manual porque el nombre del registry lleva un sufijo aleatorio y cambia tras un `destroy`.
+**No hay dependencia entre la creación de la VM y la imagen.** El `cloud-init` de la VM solo instala Docker y Azure CLI; la imagen se descarga cada vez que se lanza `run-etl.sh`. Basta con que la imagen esté publicada antes de lanzar la ETL.
+
+El nombre del registry lleva un sufijo derivado del ID de la suscripción, así que **no cambia** tras un `destroy` y un nuevo `apply`.
 
 ### Aviso: nombres con sufijo aleatorio
 
-El servidor PostgreSQL, el Key Vault, la cuenta de almacenamiento y el registry llevan un sufijo aleatorio, y la IP pública de la VM cambia tras un `destroy` y un nuevo `apply`. Por eso este README no fija sus nombres: se consultan siempre con `terraform output` (desde `terraform/`), que muestra `acr_name`, `vm_public_ip`, `ssh_command`, `postgres_fqdn`, `storage_account_name` y `key_vault_name`.
+El servidor PostgreSQL, el Key Vault y la cuenta de almacenamiento llevan un sufijo aleatorio, y la IP pública de la VM cambia tras un `destroy` y un nuevo `apply`. Por eso este README no fija sus nombres: se consultan siempre con `terraform output` (desde `terraform/`), que muestra `acr_name`, `vm_public_ip`, `ssh_command`, `postgres_fqdn`, `storage_account_name` y `key_vault_name`.
 
 ### Aviso: Key Vault y eliminación temporal
 
@@ -296,19 +295,21 @@ La ETL es un proyecto de uv y se lanza con un solo comando:
 
 ```bash
 uv sync
-uv run etl
+uv run etl --mes 202501          # uno o varios meses: --mes 202501 202502
+uv run etl --todos               # los 18 meses y el clima
+uv run pytest                    # pruebas
 ```
 
-Hay que exportar antes las variables de la tabla.
+Sin `POSTGRES_HOST` ni `STORAGE_ACCOUNT_NAME` la ETL escribe los ficheros en `./data` y omite la carga en PostgreSQL. Para cargar en una base de datos hay que exportar antes las variables de la tabla.
 
 ### En local con Docker (probar la imagen)
 
 ```bash
 docker build -t etl:local .
-docker run --rm --env-file .env etl:local
+docker run --rm --env-file .env etl:local --mes 202501
 ```
 
-La imagen no contiene secretos; el contenedor recibe la configuración al arrancar. El `CMD` por defecto es `etl`.
+La imagen no contiene secretos; el contenedor recibe la configuración al arrancar. El `ENTRYPOINT` de la imagen es `etl`, así que los argumentos (`--mes ...`, `--todos`) se pasan directamente al final del comando.
 
 ### En la máquina virtual de Azure
 
@@ -317,15 +318,13 @@ La imagen no contiene secretos; el contenedor recibe la configuración al arranc
    terraform output ssh_command
    ```
    Da el comando completo; el usuario es `azureuser` y la IP es `vm_public_ip`.
-2. Lanzar la ETL con `run-etl.sh`. El script descarga la imagen `etl:latest` del registry con la identidad de la VM, lee la contraseña de Key Vault y arranca el contenedor con las variables de entorno:
+2. Lanzar la ETL con `run-etl.sh` (instalado por `cloud-init` en `/usr/local/bin`; necesita `sudo`). El script descarga la imagen `etl:latest` del registry con la identidad de la VM, lee la contraseña de Key Vault y arranca el contenedor con las variables de entorno, pasándole los argumentos recibidos:
    ```bash
-   ./run-etl.sh
+   sudo run-etl.sh --mes 202501            # un mes
+   sudo run-etl.sh --mes 202501 202502     # varios meses
+   sudo run-etl.sh --todos                 # los 18 meses y el clima
    ```
-3. Para cargar un solo mes, limitar el rango (el fin es exclusivo). Por ejemplo, enero de 2025:
-   ```bash
-   ETL_INICIO=2025-01-01 ETL_FIN_EXCL=2025-02-01 ./run-etl.sh
-   ```
-   Los ficheros se procesan mes a mes: cargar todos los meses de golpe en memoria hace fallar la máquina virtual.
+   Los ficheros se procesan mes a mes: cargar todos los meses de golpe en memoria hace fallar la máquina virtual. Cada mes se carga en su propia transacción y repetirlo no duplica datos.
 
 ### Comprobar que ha funcionado
 
@@ -335,8 +334,23 @@ La imagen no contiene secretos; el contenedor recibe la configuración al arranc
   psql "host=<postgres_fqdn> dbname=bicis user=pgadmin sslmode=require"
   ```
   ```sql
-  SELECT count(*) FROM trips;
+  SELECT count(*) FROM trips;           -- viajes sin manipular (todos los de la ventana, sin duplicados)
+  SELECT count(*) FROM trips_validos;   -- viajes tras la limpieza (7.851.694 con los 18 meses)
+  SELECT * FROM etl_log ORDER BY mes;   -- un registro por mes cargado
   ```
+
+### Esquema de la base de datos
+
+| Objeto | Qué es |
+|---|---|
+| `trips` | Viajes tal cual vienen de Divvy, sin duplicados (clave primaria `ride_id`) |
+| `trip_flags` (vista) | Una bandera booleana por cada regla de limpieza de nulos y valores anómalos |
+| `trips_validos` (vista) | Viajes que no incumplen ninguna regla que excluye. Es la base del análisis |
+| `daily_usage`, `hourly_usage`, `station_flow` | Agregaciones de los viajes válidos |
+| `weather_window`, `weather_history` | Clima diario (Open-Meteo) |
+| `etl_log` | Un registro por mes cargado, con los recuentos de cada bandera |
+
+La limpieza se hace **sobre la base de datos**: cambiar una regla es modificar la vista `trip_flags` en `src/chicago_etl/schema.sql`, sin recargar los viajes. Si se cambia la definición de las tablas agregadas, hay que borrarlas (`DROP TABLE ...`) y recargar los meses.
 
 ## Cómo destruir todo
 
@@ -352,7 +366,7 @@ La destrucción la hace **el pipeline, no un portátil**, con el workflow manual
 
 Lo puede lanzar cualquier miembro con permiso de escritura en el repositorio. Elimina red, VM, registry, almacenamiento, Key Vault y PostgreSQL.
 
-Si después se quiere volver a desplegar de inmediato, ver el aviso sobre el Key Vault en [Despliegue](#despliegue). Tras un nuevo `apply`, recuerda actualizar la variable `ACR_NAME` y republicar la imagen.
+Si después se quiere volver a desplegar de inmediato, ver el aviso sobre el Key Vault en [Despliegue](#despliegue). Tras un nuevo `apply`, el job `publish` vuelve a subir la imagen al registry de forma automática.
 
 ### 2. Cuenta del estado (solo al terminar el proyecto)
 
