@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS daily_usage (
   trips          integer,
   dur_min_sum    double precision,
   mes            char(6),
-  PRIMARY KEY (fecha, member_casual, rideable_type)
+  PRIMARY KEY (mes,fecha, member_casual, rideable_type)
 );
 
 CREATE TABLE IF NOT EXISTS hourly_usage (
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS hourly_usage (
   member_casual  text,
   trips          integer,
   mes            char(6),
-  PRIMARY KEY (fecha, hora, member_casual)
+  PRIMARY KEY (mes,fecha, hora, member_casual)
 );
 
 CREATE TABLE IF NOT EXISTS station_flow (
