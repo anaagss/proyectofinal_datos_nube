@@ -40,6 +40,13 @@ def leer_csv_del_zip(datos: bytes) -> pd.DataFrame:
     if not csvs:
         raise ValueError("El zip no contiene ningún CSV")
     log.info("Fichero dentro del zip: %s", csvs[0])
+    cabecera = pd.read_csv(z.open(csvs[0]), nrows=0).columns
+    faltan = set(config.COLUMNAS) - set(cabecera)
+    if faltan:
+        raise ValueError(f"{csvs[0]}: faltan columnas {sorted(faltan)}")
+    sobran = set(cabecera) - set(config.COLUMNAS)
+    if sobran:
+        log.warning("%s: columnas nuevas que se ignoran: %s", csvs[0], sorted(sobran))
     return pd.read_csv(
         z.open(csvs[0]),
         usecols=config.COLUMNAS,
