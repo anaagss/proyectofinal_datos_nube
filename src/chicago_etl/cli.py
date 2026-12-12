@@ -23,6 +23,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("azure").setLevel(logging.WARNING)
     log = logging.getLogger("etl")
     parser = _parser()
     args = parser.parse_args(argv)
