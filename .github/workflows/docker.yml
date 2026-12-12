@@ -1,40 +1,27 @@
 name: docker
 
+# CI de la aplicacion: en cada pull request se ejecutan los tests y se construye la imagen.
+# La publicacion de la imagen en el registro la hace terraform.yml (job "publish"),
+# justo despues del apply, para que el registro exista cuando se publica.
 on:
-  workflow_dispatch:
   pull_request:
-    paths: [Dockerfile, pyproject.toml, uv.lock, "src/**", ".github/workflows/docker.yml"]
-  push:
-    branches: [main]
-    paths: [Dockerfile, pyproject.toml, uv.lock, "src/**", ".github/workflows/docker.yml"]
+    paths: [Dockerfile, pyproject.toml, uv.lock, "src/**", "tests/**", ".github/workflows/docker.yml"]
+  workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+
   build:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t etl:pr .
-
-  publish:
-    # Se salta hasta que exista la variable ACR_NAME (el registro lo crea Terraform)
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.ACR_NAME != ''
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - run: az acr login --name ${{ vars.ACR_NAME }}
-      - name: Build y push
-        run: |
-          IMAGE=${{ vars.ACR_NAME }}.azurecr.io/etl
-          docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
-          docker push $IMAGE:${{ github.sha }}
-          docker push $IMAGE:latest

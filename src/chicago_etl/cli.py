@@ -39,6 +39,8 @@ def main(argv=None) -> int:
 
     alm = almacen.crear_almacen()
     engine = load.crear_engine()
+    if engine is not None:
+        load.crear_esquema(engine)
 
     fallos = []
     for ym in meses:
