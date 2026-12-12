@@ -28,6 +28,9 @@ def test_mes_completo_es_idempotente(tmp_path, monkeypatch):
         assert c.execute(text("SELECT COUNT(*) FROM etl_log")).scalar() == 1
         assert c.execute(text("SELECT SUM(trips) FROM daily_usage")).scalar() == 2
         assert c.execute(text("SELECT valido FROM etl_log")).scalar() == 2
+        # la tabla de viajes guarda todos los viajes de la ventana (sin duplicados), también los no válidos
+        assert c.execute(text("SELECT COUNT(*) FROM trips")).scalar() == 7
+        assert c.execute(text("SELECT COUNT(DISTINCT ride_id) FROM trips")).scalar() == 7
     assert (tmp_path / "raw" / "202501-divvy-tripdata.zip").exists()
     assert (tmp_path / "staging" / "trips_202501.parquet").exists()
 

@@ -33,9 +33,12 @@ def procesar_mes(ym: str, almacen, engine) -> None:
     log.info("[%s] %d filas en fichero -> %d en ventana -> %d válidos",
              ym, stats["filas_fichero"], stats["filas_cargadas"], fila_log["valido"])
 
-    # 4) Carga en PostgreSQL
+    # 4) Carga en PostgreSQL: los viajes sin manipular (la limpieza se aplica en la BBDD,
+    #    con las vistas trip_flags / trips_validos) y las agregaciones de los viajes válidos
     if engine is not None:
+        viajes = t.assign(mes=ym)[config.COLUMNAS + ["mes"]]
         load.cargar_mes(engine, ym, {
+            "trips": viajes,
             "daily_usage": daily,
             "hourly_usage": hourly,
             "station_flow": flow,
