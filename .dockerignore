@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+.terraform
+**/.terraform
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.pem
+*.key
+work/
+__pycache__/
+.ipynb_checkpoints/
