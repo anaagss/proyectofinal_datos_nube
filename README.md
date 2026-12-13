@@ -172,7 +172,7 @@ Notas importantes:
    allowed_ips = ["<ip-ana>", "<ip-alejandra>", "<ip-julia>", "<ip-daniel>"]
    ```
    En el pipeline, esta variable se pasa desde una *variable* de GitHub (`ALLOWED_IPS`, en formato JSON, p. ej. `["1.2.3.4","5.6.7.8"]`), y la clave SSH pública desde otra (`SSH_PUBLIC_KEY`).
-2. **Identidad del pipeline.** La identidad `id-github-actions` (registro de aplicación con credencial federada OIDC) tiene:
+2. **Identidad del pipeline.** La identidad `id-github-actions` (identidad administrada asignada por el usuario, *User Assigned*, con credencial federada OIDC; se crea a mano una vez en el grupo `rg-tfstate`) tiene:
    - Rol `Contributor` y `User Access Administrator` en la suscripción (o en el grupo de recursos), porque Terraform crea asignaciones de roles.
    - Rol `Storage Blob Data Contributor` sobre la cuenta del estado.
    - Rol `AcrPush` sobre el registry (lo asigna Terraform).

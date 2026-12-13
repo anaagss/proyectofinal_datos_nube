@@ -5,7 +5,6 @@ name: docker
 # justo despues del apply, para que el registro exista cuando se publica.
 on:
   pull_request:
-    paths: [Dockerfile, pyproject.toml, uv.lock, "src/**", "tests/**", ".github/workflows/docker.yml"]
   workflow_dispatch:
 
 permissions:

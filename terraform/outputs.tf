@@ -3,7 +3,7 @@ output "resource_group_name" {
 }
 
 output "acr_name" {
-  description = "Nombre del registro: va en la variable ACR_NAME de GitHub"
+  description = "Nombre del registro de contenedores"
   value       = module.registry.name
 }
 
