@@ -3,7 +3,7 @@
 Proyecto final conjunto de *Infraestructuras y Servicios en la Nube* y *Fundamentos de la ciencia de datos*. La ETL de viajes de bicicleta compartida de Chicago se ejecuta en Azure, dentro de un contenedor, y carga los datos en un PostgreSQL gestionado. Toda la infraestructura está escrita con Terraform y se despliega con GitHub Actions.
 
 
-<!-- demo -->
+<!-- demo --> ksjhjhrfb
 ## Arquitectura
 Recursos principales (todos en la región `denmarkeast`):
 
